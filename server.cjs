@@ -11,6 +11,21 @@ const prompts = {
  people:'¿Para cuántas personas? Si aún no lo sabes, escribe «por definir».',
  name:'¿A qué nombre dejamos la solicitud?', contact:'¿A qué teléfono o correo podemos enviarte la cotización?'
 };
+const items = {
+ design:'Diseño de la torta o foto de referencia',
+ date:'Fecha del evento', flavor:'Sabor de la torta',
+ people:'Cantidad de personas, si ya la sabes',
+ name:'Nombre del cliente', contact:'Teléfono o correo para enviarte la cotización'
+};
+function pedirDatos(fields) {
+ const pendientes = Object.keys(items).filter(k=>!fields[k]);
+ if (!pendientes.length) return 'Revisa los datos antes de enviar tu solicitud.';
+ const torta = pendientes.filter(k=>k!=='name' && k!=='contact');
+ const grupo = torta.length ? torta : pendientes;
+ if (grupo.length===1 || (!MODEL_WEBHOOK && !OPENAI_API_KEY)) return prompts[grupo[0]];
+ const intro = torta.length ? 'Para cotizar tu torta, cuéntame estos detalles' : 'Para enviarte la cotización, compárteme estos datos';
+ return intro+':\n'+grupo.map(k=>'• '+items[k]).join('\n');
+}
 const file = 'private/data.json';
 const data = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : {orders:[],subs:[],sent:{},drafts:{}};
 function save(){fs.writeFileSync(file+'.tmp',JSON.stringify(data));fs.renameSync(file+'.tmp',file);}
@@ -24,7 +39,7 @@ async function sheet(action,values={}){
 }
 async function interpret(d,message,key){
  if(!MODEL_WEBHOOK && !OPENAI_API_KEY)return {fields:{[key]:message}};
- const messages=[{role:'system',content:fs.readFileSync('prompt.txt','utf8')},{role:'user',content:JSON.stringify({datos:d.fields,pregunta:prompts[key],mensaje:message})}];
+ const messages=[{role:'system',content:fs.readFileSync('prompt.txt','utf8')},{role:'user',content:JSON.stringify({datos:d.fields,pregunta:pedirDatos(d.fields),mensaje:message})}];
  const r=await fetch(MODEL_WEBHOOK || 'https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(MODEL_WEBHOOK?SHEET_SECRET:OPENAI_API_KEY)},body:JSON.stringify(MODEL_WEBHOOK?{messages}:{model:'gpt-4o-mini',response_format:{type:'json_object'},temperature:0.35,messages}),signal:AbortSignal.timeout(30000)});
  if(!r.ok)throw Error('Modelo no disponible');const v=await r.json();return JSON.parse(MODEL_WEBHOOK?v.output:v.choices[0].message.content);
 }
@@ -73,7 +88,8 @@ async function api(p,b,req){
  for(const [k,s] of Object.entries(v.fields||{}))if(Object.hasOwn(prompts,k)&&typeof s==='string'&&s.trim())d.fields[k]=s.trim().slice(0,1500);
  if(d.fields.contact && !(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.fields.contact)||/^\+?[\d ()-]{7,22}$/.test(d.fields.contact))){delete d.fields.contact;reply='Revisa el teléfono o correo.';}else reply=String(v.reply||'').slice(0,500);
  }
- save();return {fields:d.fields,done:!!d.done,ready:!next(),reply:[reply,d.done?'Recibimos tu solicitud '+d.id+'. El equipo te contactará entre semana con la cotización.':prompts[next()]||'Revisa los datos antes de enviar tu solicitud.'].filter(Boolean).join(' ')};
+ if (!Object.keys(d.fields).length && !b.message && !b.photo) reply='¡Hola! Gracias por pensar en Dulzor para tu celebración. 🤎';
+ save();return {fields:d.fields,done:!!d.done,ready:!next(),reply:[reply,d.done?'Recibimos tu solicitud '+d.id+'. El equipo te contactará entre semana con la cotización.':pedirDatos(d.fields)].filter(Boolean).join('\n\n')};
  }finally{busy.delete(b.session);}
 }
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.webmanifest':'application/manifest+json','.png':'image/png','.ttf':'font/ttf','.svg':'image/svg+xml'};
