@@ -22,3 +22,10 @@
 .voice-note .voice-wave,.voice-track input{height:20px}
 .voice-wave i{max-height:18px}
 .voice-note button{padding:5px 8px}
+main.chat-shell{display:block;width:100%;max-width:none;margin:0;padding:0}
+.chat-shell .chat{height:100vh;height:100dvh;min-height:0;width:100%;border:0;border-radius:0}
+.chat-shell .cap{padding-inline:clamp(12px,4vw,48px)}
+.chat-admin{margin-left:auto;color:inherit;font-size:.78rem;white-space:nowrap}
+.chat-shell #messages{width:100%;max-width:1040px;margin-inline:auto}
+.chat-shell #composer,.chat-shell #voice-recording,.chat-shell #voice-draft,.chat-shell #actions{width:100%;max-width:1040px;margin-inline:auto}
+.chat-shell #composer,.chat-shell #voice-recording,.chat-shell #voice-draft{padding-bottom:max(8px,env(safe-area-inset-bottom))}
