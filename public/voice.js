@@ -9,6 +9,7 @@ function voiceBubble(voice,retry){
  const box=bubble('',true);
  box.classList.add('voice-note');
  const audio=new Audio(voice.url);
+ audio.hidden=true;
  audio.preload='metadata';
  const play=node('button','▶');
  const wave=node('div','');
@@ -36,7 +37,7 @@ function voiceBubble(voice,retry){
  seek.oninput=()=>{audio.currentTime=Number(seek.value);};
  const retryButton=node('button','Reintentar');retryButton.className='voice-retry';retryButton.hidden=true;
  retryButton.onclick=async()=>{if(sending)return;audio.pause();box.remove();await retry();};
- box.append(play,track,retryButton);
+ box.append(audio,play,track,retryButton);
  box.scrollIntoView({block:'nearest'});
  return box;
 }
@@ -110,12 +111,15 @@ voiceButton.onclick=async()=>{
      reader.readAsDataURL(data);
    };
    recorder.start();
+   window.addEventListener('pagehide',stopOnLeave,{once:true});
    el('status').textContent='';el('voice-time').textContent='0:00';
    showVoicePanel(recorderPanel);
    el('voice-cancel').onclick=()=>stop(false);
    el('voice-stop').onclick=()=>stop(true);
    timer=setTimeout(()=>stop(true),60000);
    frame=requestAnimationFrame(meter);
+   function stopOnLeave(){stop(false);stream.getTracks().forEach(track=>track.stop());}
+   recorder.addEventListener('stop',()=>window.removeEventListener('pagehide',stopOnLeave),{once:true});
  }catch{
    release();
    if(!sending&&!composer.hidden)el('status').textContent='Permite el micrófono en el navegador para grabar una nota de voz.';

@@ -1,10 +1,28 @@
-﻿const savedSession = localStorage.dulzorChat;
-const session = savedSession || crypto.randomUUID();
+const session = crypto.randomUUID();
 const composer = el('composer');
 const log = el('messages');
 const scroller = el('chat-scroll');
 const welcome = el('welcome');
 let sending = false;
+
+// Clear the browser key that older versions used to share sessions across tabs.
+try { localStorage.removeItem('dulzorChat'); } catch {}
+
+function clearConversation() {
+  for (const audio of document.querySelectorAll('.chat audio')) {
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+  }
+  log.replaceChildren();
+  el('actions').replaceChildren();
+  composer.reset();
+}
+
+window.addEventListener('pagehide', clearConversation);
+window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload();
+});
 
 function scrollToLatest() {
   scroller.scrollTop = scroller.scrollHeight;
@@ -67,7 +85,6 @@ function showReviewActions(done) {
       turn({confirm: true});
       return;
     }
-    localStorage.removeItem('dulzorChat');
     location.reload();
   };
   el('actions').append(button);
@@ -101,13 +118,13 @@ async function turn(body = {}, voice) {
   if (body.message) el('message').value = '';
 
   try {
-    localStorage.dulzorChat = session;
     const response = await post('chat', {...body, session});
     sent?.querySelector('.voice-retry')?.remove();
     if (response.photo) attachPreview(bubble('Foto de referencia adjunta', true), response.photo);
     el('actions').replaceChildren();
 
-    if (response.done && body.confirm) {
+    if (response.done) {
+      clearConversation();
       attachPreview(log, '/cocina.svg', true);
     } else if (response.ready || (!Object.keys(body).length && Object.keys(response.fields).length)) {
       bubble(summary(response.fields));
@@ -168,5 +185,3 @@ el('start-photo').onclick = () => el('photo').click();
 for (const suggestion of welcome.querySelectorAll('[data-message]')) {
   suggestion.onclick = () => turn({message: suggestion.dataset.message});
 }
-
-if (savedSession) turn();

@@ -174,6 +174,36 @@ function normalizeContact(value){
  return '';
 }
 const busy=new Set();
+const chatLifetime=24*60*60*1000;
+data.chatReceipts ||= {};
+
+function pruneChat(){
+ const now=Date.now();
+ let changed=false;
+ for(const [session,draft] of Object.entries(data.drafts)){
+   if(busy.has(session))continue;
+   if(draft.done){
+     data.chatReceipts[session]={orderId:draft.id,expiresAt:now+chatLifetime};
+     delete data.drafts[session];
+   }else if(!draft.lastActive){
+     draft.lastActive=now;
+   }else if(draft.lastActive+chatLifetime<=now){
+     delete data.drafts[session];
+   }else continue;
+   changed=true;
+ }
+ for(const [session,receipt] of Object.entries(data.chatReceipts)){
+   if(receipt.expiresAt<=now){delete data.chatReceipts[session];changed=true;}
+ }
+ if(changed)save();
+}
+pruneChat();
+setInterval(pruneChat,10*60*1000).unref();
+
+function chatReceipt(orderId){
+ return {fields:{},done:true,ready:true,reply:'Recibimos tu solicitud '+orderId+'. El equipo te contactará entre semana con la cotización.'};
+}
+
 const limits = new Map();
 function withinLimit(id, maximum) {
  const now = Date.now();
@@ -218,23 +248,28 @@ async function api(p,b,req){
    if(p.endsWith('/state') && ['Pendiente','Cotizada','Reservada','Pagada','Cancelada'].includes(b.estado))
      return serializeState(b.id,()=>changeState(b.id,b.estado));
  }
- if(p!=='/api/chat'||!/^[0-9a-f-]{36}$/.test(b.session))throw Error('Solicitud inválida');
+ if(p!=='/api/chat'||typeof b.session!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(b.session))throw Error('Solicitud inválida');
  if(!withinLimit('chat:'+ip,45))throw Object.assign(Error('Espera un minuto antes de continuar.'),{status:429});
  if(busy.has(b.session))throw Error('Espera un momento');busy.add(b.session);
  try{
+ const receipt=data.chatReceipts[b.session];
+ if(receipt?.expiresAt>Date.now())return chatReceipt(receipt.orderId);
  const d=data.drafts[b.session] ||= {id:'DZ-'+crypto.randomUUID().slice(0,12),fields:{}};
+ d.lastActive=Date.now();
  const next=()=>Object.keys(prompts).find(k=>!d.fields[k]);
  let reply='';
- if(!d.done && b.confirm && !next()){
+ if(b.confirm && !next()){
    const order={...d.fields,id:d.id,creado:new Date().toISOString(),estado:'Pendiente',photo:d.photo};
    if(SHEET_URL)await sheet('create',{id:d.id,order});else if(!data.orders.some(o=>o.id===d.id))data.orders.push(order);
    if(d.photo)fs.writeFileSync(photoPath(d.id),d.photo);
-   d.done=true;delete d.photo;
+   data.chatReceipts[b.session]={orderId:d.id,expiresAt:Date.now()+chatLifetime};
+   delete data.drafts[b.session];
    data.pendingPush[d.id]={created:Date.now(),next:0,attempts:0,date:d.fields.date};save();
    void deliverPending().catch(()=>console.error('Aviso pendiente de reintento'));
- }else if(!d.done && b.edit && Object.hasOwn(prompts,b.edit)){delete d.fields[b.edit];if(b.edit==='design')delete d.photo;}
- else if(!d.done && typeof b.photo==='string' && photoData.test(b.photo)){d.photo=b.photo;d.fields.design ||= 'Foto de referencia adjunta';}
- else if(!d.done && (b.message || b.audio) && next()){
+   return chatReceipt(d.id);
+ }else if(b.edit && Object.hasOwn(prompts,b.edit)){delete d.fields[b.edit];if(b.edit==='design')delete d.photo;}
+ else if(typeof b.photo==='string' && photoData.test(b.photo)){d.photo=b.photo;d.fields.design ||= 'Foto de referencia adjunta';}
+ else if((b.message || b.audio) && next()){
  const message=b.audio?await transcribeVoice(b.audio):String(b.message);
  const key=next();
  const directContact=key==='contact'?normalizeContact(message):'';
@@ -248,7 +283,7 @@ async function api(p,b,req){
  if(key==='contact'&&!d.fields.contact&&!reply)reply='Puedes dictar el número dígito por dígito o escribirlo como 3001234567. También puedes compartir un correo.';
  }
  if (!Object.keys(d.fields).length && !b.message && !b.photo) reply='¡Hola! Gracias por pensar en Dulzor para tu celebración. 🤎';
- save();return {fields:d.fields,done:!!d.done,ready:!next(),...(!Object.keys(b).some(k=>k!=='session')?{photo:d.photo||(d.done&&fs.existsSync(photoPath(d.id))?fs.readFileSync(photoPath(d.id),'utf8'):null)}:{}),reply:[reply,d.done?'Recibimos tu solicitud '+d.id+'. El equipo te contactará entre semana con la cotización.':pedirDatos(d.fields)].filter(Boolean).join('\n\n')};
+ save();return {fields:d.fields,done:false,ready:!next(),...(!Object.keys(b).some(k=>k!=='session')?{photo:d.photo||null}:{}),reply:[reply,pedirDatos(d.fields)].filter(Boolean).join('\n\n')};
  }finally{busy.delete(b.session);}
 }
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.webmanifest':'application/manifest+json','.png':'image/png','.ttf':'font/ttf','.svg':'image/svg+xml'};
