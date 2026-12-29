@@ -14,3 +14,4 @@
 .voice-wave i.played{opacity:1}
 .voice-track input{position:absolute;inset:0 0 auto;width:100%;height:30px;opacity:0;cursor:pointer}
 .voice-track:focus-within .voice-wave{outline:2px solid currentColor;outline-offset:3px}
+#voice-start svg{display:block;pointer-events:none}

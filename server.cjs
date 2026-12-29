@@ -149,12 +149,29 @@ async function transcribeVoice(audio){
  if(!bytes.length||bytes.length>1700000)throw Object.assign(Error('La nota de voz supera el tamaño permitido.'),{status:422});
  const form=new FormData();
  form.set('model','gpt-transcribe');
+ form.set('prompt','Conversación en español colombiano para una pastelería. Transcribe fielmente los teléfonos, correos y fechas que diga el cliente. Conserva todos los dígitos aunque se dicten separados.');
  form.set('file',new Blob([bytes],{type:'audio/'+match[1]}),'voz.'+(match[1]==='mp4'?'m4a':match[1]));
  const response=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+OPENAI_API_KEY},body:form,signal:AbortSignal.timeout(35000)});
  if(!response.ok)throw Error('Transcripción no disponible');
  const {text}=await response.json();
  if(!text?.trim())throw Object.assign(Error('No se entendió la grabación. Intenta hablar más cerca del micrófono.'),{status:422});
  return text.trim();
+}
+function normalizeContact(value){
+ if(typeof value!=='string')return '';
+ const direct=value.trim().toLowerCase();
+ const email=direct.match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/i);
+ if(email)return email[0];
+ const spoken=direct.replace(/\s+arroba\s+/g,'@').replace(/\s+punto\s+/g,'.');
+ const spokenEmail=spoken.match(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/i);
+ if(spokenEmail)return spokenEmail[0];
+ const digits=['cero','uno','dos','tres','cuatro','cinco','seis','siete','ocho','nueve'];
+ const numeral=direct.replace(/\b(cero|uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)\b/g,word=>digits.indexOf(word)).replace(/\bm[aá]s\s+(?=\d)/g,'+');
+ for(const match of numeral.matchAll(/\+?\(?\d(?:[\d\t ,().-]*\d)?/g)){
+   const candidate=match[0].replace(/[^+\d]/g,'').replace(/^00/,'+');
+   if(/^\+?[1-9]\d{9,14}$/.test(candidate))return candidate;
+ }
+ return '';
 }
 const busy=new Set();
 const limits = new Map();
@@ -219,9 +236,16 @@ async function api(p,b,req){
  else if(!d.done && typeof b.photo==='string' && photoData.test(b.photo)){d.photo=b.photo;d.fields.design ||= 'Foto de referencia adjunta';}
  else if(!d.done && (b.message || b.audio) && next()){
  const message=b.audio?await transcribeVoice(b.audio):String(b.message);
- const v=await interpret(d,message.slice(0,1500),next());
- for(const [k,s] of Object.entries(v.fields||{}))if(Object.hasOwn(prompts,k)&&typeof s==='string'&&s.trim())d.fields[k]=s.trim().slice(0,1500);
- if(d.fields.contact && !(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.fields.contact)||/^\+?[\d ()-]{7,22}$/.test(d.fields.contact))){delete d.fields.contact;reply='Revisa el teléfono o correo.';}else reply=String(v.reply||'').slice(0,500);
+ const key=next();
+ const directContact=key==='contact'?normalizeContact(message):'';
+ const v=directContact?{fields:{contact:directContact}}:await interpret(d,message.slice(0,1500),key);
+ for(const [k,s] of Object.entries(v.fields||{})){
+   if(!Object.hasOwn(prompts,k)||typeof s!=='string'||!s.trim())continue;
+   const value=k==='contact'?normalizeContact(s):s.trim().slice(0,1500);
+   if(value)d.fields[k]=value;
+ }
+ reply=String(v.reply||'').slice(0,500);
+ if(key==='contact'&&!d.fields.contact&&!reply)reply='Puedes dictar el número dígito por dígito o escribirlo como 3001234567. También puedes compartir un correo.';
  }
  if (!Object.keys(d.fields).length && !b.message && !b.photo) reply='¡Hola! Gracias por pensar en Dulzor para tu celebración. 🤎';
  save();return {fields:d.fields,done:!!d.done,ready:!next(),...(!Object.keys(b).some(k=>k!=='session')?{photo:d.photo||(d.done&&fs.existsSync(photoPath(d.id))?fs.readFileSync(photoPath(d.id),'utf8'):null)}:{}),reply:[reply,d.done?'Recibimos tu solicitud '+d.id+'. El equipo te contactará entre semana con la cotización.':pedirDatos(d.fields)].filter(Boolean).join('\n\n')};
