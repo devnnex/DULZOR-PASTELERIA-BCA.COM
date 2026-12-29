@@ -1,4 +1,5 @@
-let session=localStorage.dulzorChat ||= crypto.randomUUID();
+const savedSession=localStorage.dulzorChat;
+const session=savedSession || crypto.randomUUID();
 function bubble(text,mine=false){const n=node('div',text);n.className=mine?'bubble mine':'bubble';el('messages').append(n);n.scrollIntoView({block:'nearest'});return n;}
 async function writeReply(text){
  const n=bubble('');
@@ -31,7 +32,9 @@ async function turn(body={}){
  if(outgoing)bubble(outgoing,true);
  if(body.message)el('message').value='';
  try{
+ localStorage.dulzorChat=session;
  const v=await post('chat',{...body,session});
+ if(!Object.keys(body).length)el('welcome')?.remove();
  el('actions').replaceChildren();
  if(v.done && body.confirm){
    const scene=document.createElement('img');
@@ -54,4 +57,4 @@ async function turn(body={}){
 }
 el('composer').onsubmit=e=>{e.preventDefault();const message=el('message').value.trim();if(message)turn({message});};
 el('photo').onchange=e=>{const f=e.target.files[0];if(!f)return;if(f.size>1700000){el('status').textContent='Selecciona una imagen de hasta 1,7 MB.';return;}const reader=new FileReader();reader.onload=()=>turn({photo:reader.result});reader.readAsDataURL(f);};
-turn();
+if(savedSession)turn();

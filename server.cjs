@@ -197,6 +197,13 @@ http.createServer(async(req,res)=>{
  }
  if(p==='/')p='/index.html';if(p==='/admin')p='/admin.html';
  if(!/^\/[a-zA-Z0-9._-]+$/.test(p)||!mime[path.extname(p)]||!fs.existsSync('public'+p)){res.writeHead(404).end();return;}
- res.setHeader('Content-Type',mime[path.extname(p)]);fs.createReadStream('public'+p).pipe(res);
+ const filename='public'+p;
+ const stat=fs.statSync(filename);
+ const etag='W/"'+stat.size+'-'+stat.mtimeMs+'"';
+ res.setHeader('Content-Type',mime[path.extname(p)]);
+ res.setHeader('ETag',etag);
+ res.setHeader('Cache-Control',/\.(?:png|svg|ttf)$/.test(p)?'public, max-age=86400':'no-cache');
+ if(req.headers['if-none-match']===etag){res.writeHead(304).end();return;}
+ fs.createReadStream(filename).pipe(res);
  }catch(e){res.writeHead(e.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:[401,429].includes(e.status)?e.message:'No se pudo completar. Revisa los datos e intenta de nuevo.'}));}
 }).listen(Number(process.env.PORT||4187),process.env.HOST||'127.0.0.1');
