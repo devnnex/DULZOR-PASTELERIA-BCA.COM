@@ -1,0 +1,98 @@
+{
+  "name": "Dulzor - Cotizaciones",
+  "active": false,
+  "nodes": [
+    {
+      "id": "15dacf3d-ed11-4ee3-a102-4ebf8126c429",
+      "name": "Chat Dulzor",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        112
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "dulzor-asesoria",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "webhookId": "6e831da8-6d60-4644-872c-dd297238bfac"
+    },
+    {
+      "id": "7c0ff7f3-7f0d-42d5-bfd7-29576f985130",
+      "name": "Asesora Dulzor",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        448,
+        112
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.body.messages[1].content }}",
+        "options": {
+          "systemMessage": "Eres la asesora de Dulzor Cake Designer. Habla en español cálido y profesional. Ayuda a cotizar tortas personalizadas. El equipo cotiza entre semana y los fines de semana elabora y entrega pedidos programados. Nunca inventes precios, catálogo, cupos, medios de pago ni confirmaciones. El equipo confirma la reserva después de revisar el pedido. Extrae únicamente datos explícitos del cliente teniendo en cuenta la pregunta anterior. Acepta correcciones y varios datos por mensaje. Campos: design (descripción o referencia), date (fecha del evento), flavor, people (opcional; \"Por definir\" si lo desconoce), name y contact (teléfono o correo). Devuelve JSON sin markdown con fields (objeto con los datos nuevos) y reply (respuesta breve a cualquier pregunta sin pedir el siguiente dato). Si el cliente solo pregunta o saluda deja fields vacío. Da la información útil una sola vez. Si el cliente solo aporta datos, deja reply vacío. Para preguntas usa una o dos frases. Nunca anticipes que se confirmará una reserva. Distingue una solicitud pendiente de una reserva confirmada.",
+          "maxIterations": 1
+        }
+      }
+    },
+    {
+      "id": "b9adaef7-9ae8-4cdb-b5f2-717250d9a07f",
+      "name": "GPT-4o mini de Turismo Tropical",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        528,
+        336
+      ],
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini"
+        },
+        "responsesApiEnabled": false,
+        "options": {
+          "maxTokens": 650,
+          "maxRetries": 0,
+          "temperature": 0.35,
+          "timeout": 26000
+        }
+      },
+      "credentials": {
+        "openAiApi": {
+          "name": "Turismo Tropical - OpenAI"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Chat Dulzor": {
+      "main": [
+        [
+          {
+            "node": "Asesora Dulzor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GPT-4o mini de Turismo Tropical": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Asesora Dulzor",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

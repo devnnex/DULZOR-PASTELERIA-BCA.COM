@@ -1,0 +1,1 @@
+{"name":"dulzor","version":"1.0.0","private":true,"scripts":{"start":"node --env-file-if-exists=.env server.cjs"},"dependencies":{"web-push":"^4.0.0"},"devDependencies":{"playwright":"1.65.2"}}

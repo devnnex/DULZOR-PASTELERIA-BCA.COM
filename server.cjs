@@ -1,0 +1,91 @@
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { createPushService } = require('./push-service.cjs');
+const { ADMIN_PASSWORD, SHEET_SECRET, SHEET_URL, OPENAI_API_KEY, MODEL_WEBHOOK } = process.env;
+if (!ADMIN_PASSWORD || !SHEET_SECRET) throw Error('Inicia con npm start');
+const prompts = {
+ design:'¿Qué diseño tienes en mente? Puedes describirlo o adjuntar una foto.',
+ date:'¿Para qué fecha es el evento?', flavor:'¿Qué sabor te gustaría?',
+ people:'¿Para cuántas personas? Si aún no lo sabes, escribe «por definir».',
+ name:'¿A qué nombre dejamos la solicitud?', contact:'¿A qué teléfono o correo podemos enviarte la cotización?'
+};
+const file = 'private/data.json';
+const data = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : {orders:[],subs:[],sent:{},drafts:{}};
+function save(){fs.writeFileSync(file+'.tmp',JSON.stringify(data));fs.renameSync(file+'.tmp',file);}
+const push = createPushService({keysPath:'private/vapid.json',subject:process.env.VAPID_SUBJECT || 'https://localhost/',store:{
+ listSubscriptions:()=>data.subs, saveSubscription:r=>{data.subs=data.subs.filter(s=>s.endpoint!==r.endpoint).concat(r);save();},
+ removeSubscription:e=>{data.subs=data.subs.filter(s=>s.endpoint!==e);save();},pushWasSent:k=>data.sent[k],markPushSent:k=>{data.sent[k]=true;save();}
+}});
+async function sheet(action,values={}){
+ const r=await fetch(SHEET_URL,{method:'POST',body:JSON.stringify({secret:SHEET_SECRET,action,...values}),signal:AbortSignal.timeout(40000)});
+ const body=await r.json();if(!r.ok||body.error)throw Error('Sheets no disponible');return body;
+}
+async function interpret(d,message,key){
+ if(!MODEL_WEBHOOK && !OPENAI_API_KEY)return {fields:{[key]:message}};
+ const messages=[{role:'system',content:fs.readFileSync('prompt.txt','utf8')},{role:'user',content:JSON.stringify({datos:d.fields,pregunta:prompts[key],mensaje:message})}];
+ const r=await fetch(MODEL_WEBHOOK || 'https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(MODEL_WEBHOOK?SHEET_SECRET:OPENAI_API_KEY)},body:JSON.stringify(MODEL_WEBHOOK?{messages}:{model:'gpt-4o-mini',response_format:{type:'json_object'},temperature:0.35,messages}),signal:AbortSignal.timeout(30000)});
+ if(!r.ok)throw Error('Modelo no disponible');const v=await r.json();return JSON.parse(MODEL_WEBHOOK?v.output:v.choices[0].message.content);
+}
+const busy=new Set();
+const limits = new Map();
+function withinLimit(id, maximum) {
+ const now = Date.now();
+ let entry = limits.get(id);
+ if (!entry || entry.until < now) {
+   entry = {until:now + 60000,count:0};
+   limits.set(id,entry);
+ }
+ return ++entry.count <= maximum;
+}
+setInterval(()=>{for(const [id,entry] of limits)if(entry.until<Date.now())limits.delete(id);},60000).unref();
+async function api(p,b,req){
+ const ip = req.headers['x-real-ip'] || req.socket.remoteAddress;
+ if(p.startsWith('/api/admin/')){
+   if(req.headers.authorization!=='Bearer '+ADMIN_PASSWORD){
+     if(!withinLimit('login:'+ip,8))throw Object.assign(Error('Espera un minuto antes de volver a intentar.'),{status:429});
+     throw Object.assign(Error('Clave incorrecta'),{status:401});
+   }
+   if(p.endsWith('/list'))return {orders:SHEET_URL?(await sheet('list')).orders:[...data.orders].reverse(),key:push.publicKey};
+   if(p.endsWith('/subscribe'))return push.subscribe({owner_id:'dulzor',device_id:b.device,subscription:b.subscription});
+   if(p.endsWith('/state') && ['Pendiente','Cotizada','Reservada','Cancelada'].includes(b.estado)){
+     if(SHEET_URL)return sheet('state',{id:b.id,estado:b.estado});
+     const order=data.orders.find(o=>o.id===b.id);if(!order)throw Error('Pedido desconocido');order.estado=b.estado;save();return {ok:true};
+   }
+ }
+ if(p!=='/api/chat'||!/^[0-9a-f-]{36}$/.test(b.session))throw Error('Solicitud inválida');
+ if(!withinLimit('chat:'+ip,45))throw Object.assign(Error('Espera un minuto antes de continuar.'),{status:429});
+ if(busy.has(b.session))throw Error('Espera un momento');busy.add(b.session);
+ try{
+ const d=data.drafts[b.session] ||= {id:'DZ-'+crypto.randomUUID().slice(0,12),fields:{}};
+ const next=()=>Object.keys(prompts).find(k=>!d.fields[k]);
+ let reply='';
+ if(!d.done && b.confirm && !next()){
+   const order={...d.fields,id:d.id,creado:new Date().toISOString(),estado:'Pendiente',photo:d.photo};
+   if(SHEET_URL)await sheet('create',{id:d.id,order});else if(!data.orders.some(o=>o.id===d.id))data.orders.push(order);
+   d.done=true;delete d.photo;save();
+   await push.sendRequest({source:'backend',committed:true,request:{id:d.id}}).catch(()=>console.error('Falló el aviso push'));
+ }else if(!d.done && b.edit && Object.hasOwn(prompts,b.edit)){delete d.fields[b.edit];if(b.edit==='design')delete d.photo;}
+ else if(!d.done && b.photo && /^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(b.photo)){d.photo=b.photo;d.fields.design ||= 'Foto de referencia adjunta';}
+ else if(!d.done && b.message && next()){
+ const v=await interpret(d,String(b.message).slice(0,1500),next());
+ for(const [k,s] of Object.entries(v.fields||{}))if(Object.hasOwn(prompts,k)&&typeof s==='string'&&s.trim())d.fields[k]=s.trim().slice(0,1500);
+ if(d.fields.contact && !(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.fields.contact)||/^\+?[\d ()-]{7,22}$/.test(d.fields.contact))){delete d.fields.contact;reply='Revisa el teléfono o correo.';}else reply=String(v.reply||'').slice(0,500);
+ }
+ save();return {fields:d.fields,done:!!d.done,ready:!next(),reply:[reply,d.done?'Recibimos tu solicitud '+d.id+'. El equipo te contactará entre semana con la cotización.':prompts[next()]||'Revisa los datos antes de enviar tu solicitud.'].filter(Boolean).join(' ')};
+ }finally{busy.delete(b.session);}
+}
+const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.webmanifest':'application/manifest+json','.png':'image/png','.ttf':'font/ttf','.svg':'image/svg+xml'};
+http.createServer(async(req,res)=>{
+ try{
+ let p=new URL(req.url,'http://localhost').pathname;
+ if(req.method==='POST' && p.startsWith('/api/')){
+ let size=0,parts=[];for await(const part of req){size+=part.length;if(size>2400000)throw Error('Imagen demasiado grande');parts.push(part);}
+ const v=await api(p,JSON.parse(Buffer.concat(parts)),req);res.setHeader('Content-Type','application/json');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify(v));return;
+ }
+ if(p==='/')p='/index.html';if(p==='/admin')p='/admin.html';
+ if(!/^\/[a-zA-Z0-9._-]+$/.test(p)||!mime[path.extname(p)]||!fs.existsSync('public'+p)){res.writeHead(404).end();return;}
+ res.setHeader('Content-Type',mime[path.extname(p)]);fs.createReadStream('public'+p).pipe(res);
+ }catch(e){res.writeHead(e.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:[401,429].includes(e.status)?e.message:'No se pudo completar. Revisa los datos e intenta de nuevo.'}));}
+}).listen(Number(process.env.PORT||4187),process.env.HOST||'127.0.0.1');
