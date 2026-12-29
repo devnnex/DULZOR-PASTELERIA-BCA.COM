@@ -142,6 +142,20 @@ async function interpret(d,message,key){
  const r=await fetch(MODEL_WEBHOOK || 'https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+(MODEL_WEBHOOK?SHEET_SECRET:OPENAI_API_KEY)},body:JSON.stringify(MODEL_WEBHOOK?{messages}:{model:'gpt-4o-mini',response_format:{type:'json_object'},temperature:0.35,messages}),signal:AbortSignal.timeout(30000)});
  if(!r.ok)throw Error('Modelo no disponible');const v=await r.json();return JSON.parse(MODEL_WEBHOOK?v.output:v.choices[0].message.content);
 }
+async function transcribeVoice(audio){
+ const match=typeof audio==='string'&&/^data:audio\/(webm|mp4|ogg)(?:;codecs=[\w.-]+)?;base64,([\w+/]+={0,2})$/.exec(audio);
+ if(!match||!OPENAI_API_KEY)throw Object.assign(Error('No se pudo recibir la nota de voz.'),{status:422});
+ const bytes=Buffer.from(match[2],'base64');
+ if(!bytes.length||bytes.length>1700000)throw Object.assign(Error('La nota de voz supera el tamaño permitido.'),{status:422});
+ const form=new FormData();
+ form.set('model','gpt-transcribe');
+ form.set('file',new Blob([bytes],{type:'audio/'+match[1]}),'voz.'+(match[1]==='mp4'?'m4a':match[1]));
+ const response=await fetch('https://api.openai.com/v1/audio/transcriptions',{method:'POST',headers:{Authorization:'Bearer '+OPENAI_API_KEY},body:form,signal:AbortSignal.timeout(35000)});
+ if(!response.ok)throw Error('Transcripción no disponible');
+ const {text}=await response.json();
+ if(!text?.trim())throw Object.assign(Error('No se entendió la grabación. Intenta hablar más cerca del micrófono.'),{status:422});
+ return text.trim();
+}
 const busy=new Set();
 const limits = new Map();
 function withinLimit(id, maximum) {
@@ -203,8 +217,9 @@ async function api(p,b,req){
    void deliverPending().catch(()=>console.error('Aviso pendiente de reintento'));
  }else if(!d.done && b.edit && Object.hasOwn(prompts,b.edit)){delete d.fields[b.edit];if(b.edit==='design')delete d.photo;}
  else if(!d.done && typeof b.photo==='string' && photoData.test(b.photo)){d.photo=b.photo;d.fields.design ||= 'Foto de referencia adjunta';}
- else if(!d.done && b.message && next()){
- const v=await interpret(d,String(b.message).slice(0,1500),next());
+ else if(!d.done && (b.message || b.audio) && next()){
+ const message=b.audio?await transcribeVoice(b.audio):String(b.message);
+ const v=await interpret(d,message.slice(0,1500),next());
  for(const [k,s] of Object.entries(v.fields||{}))if(Object.hasOwn(prompts,k)&&typeof s==='string'&&s.trim())d.fields[k]=s.trim().slice(0,1500);
  if(d.fields.contact && !(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.fields.contact)||/^\+?[\d ()-]{7,22}$/.test(d.fields.contact))){delete d.fields.contact;reply='Revisa el teléfono o correo.';}else reply=String(v.reply||'').slice(0,500);
  }
@@ -230,5 +245,5 @@ http.createServer(async(req,res)=>{
  res.setHeader('Cache-Control',/\.(?:png|svg|ttf)$/.test(p)?'public, max-age=86400':'no-cache');
  if(req.headers['if-none-match']===etag){res.writeHead(304).end();return;}
  fs.createReadStream(filename).pipe(res);
- }catch(e){res.writeHead(e.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:[401,429].includes(e.status)?e.message:'No se pudo completar. Revisa los datos e intenta de nuevo.'}));}
+ }catch(e){res.writeHead(e.status||400,{'Content-Type':'application/json'}).end(JSON.stringify({error:[401,422,429].includes(e.status)?e.message:'No se pudo completar. Revisa los datos e intenta de nuevo.'}));}
 }).listen(Number(process.env.PORT||4187),process.env.HOST||'127.0.0.1');

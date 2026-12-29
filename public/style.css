@@ -2,3 +2,15 @@
 .bubble ul{margin:.45em 0 0;padding-inline-start:1.3em}.bubble li+li{margin-top:.2em}
 .kitchen-scene{display:block;width:min(100%,400px);height:auto;margin:12px 0;border-radius:14px}
 .chat-photo{display:block;width:auto;max-width:100%;max-height:260px;object-fit:contain;border-radius:10px;margin-top:8px}
+#voice-recording{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#f6e9db;border-top:1px solid #e9dac6}
+#voice-time{font-variant-numeric:tabular-nums;min-width:2.7em;color:#874d3e}
+#voice-live{flex:1;min-width:30px;height:40px}
+#voice-recording button,#voice-start{flex:none}
+.voice-note{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:min(92%,320px)}
+.voice-note button{padding:7px 10px}
+.voice-track{position:relative;flex:1;min-width:90px;font-size:.75rem}
+.voice-wave{height:30px;display:flex;gap:2px;align-items:center}
+.voice-wave i{flex:1;background:currentColor;border-radius:4px;opacity:.48}
+.voice-wave i.played{opacity:1}
+.voice-track input{position:absolute;inset:0 0 auto;width:100%;height:30px;opacity:0;cursor:pointer}
+.voice-track:focus-within .voice-wave{outline:2px solid currentColor;outline-offset:3px}
