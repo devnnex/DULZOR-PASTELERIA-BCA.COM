@@ -61,5 +61,5 @@ async function turn(body={}){
  }finally{sending=false;el('composer').querySelector('button').disabled=false;}
 }
 el('composer').onsubmit=e=>{e.preventDefault();const message=el('message').value.trim();if(message)turn({message});};
-el('photo').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(!/^image\/(jpeg|png|webp)$/.test(f.type)||f.size>1700000){el('status').textContent='Selecciona una imagen JPG, PNG o WebP de hasta 1,7 MB.';return;}const reader=new FileReader();reader.onload=()=>turn({photo:reader.result});reader.readAsDataURL(f);};
+el('photo').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(!/^image\/(jpeg|png|webp)$/.test(f.type)||!f.size||f.size>1700000){el('status').textContent='Selecciona una imagen JPG, PNG o WebP de hasta 1,7 MB.';return;}const reader=new FileReader();reader.onload=()=>turn({photo:reader.result});reader.readAsDataURL(f);};
 if(savedSession)turn();

@@ -80,6 +80,7 @@ async function orderPhoto(id){
  if(!SHEET_URL)return {photo:data.orders.find(o=>o.id===id)?.photo||null};
  return sheet('photo',{id});
 }
+const photoData=/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/]+={0,2}$/;
 async function changeState(id,estado){
  if(SHEET_URL){
    try{await sheet('state',{id,estado});}
@@ -165,7 +166,17 @@ async function api(p,b,req){
      throw Object.assign(Error('Clave incorrecta'),{status:401});
    }
    if(p.endsWith('/list'))return {orders:await listOrders(),key:push.publicKey};
-   if(p.endsWith('/photo'))return orderPhoto(b.id);
+   if(p.endsWith('/photo')){
+     if(b.photo!==undefined){
+       const filename=photoPath(b.id);
+       if(typeof b.photo!=='string'||!photoData.test(b.photo)||!(await listOrders()).some(o=>o.id===b.id))
+         throw Error('Foto o pedido inválido');
+       fs.writeFileSync(filename,b.photo);
+       return {photo:b.photo};
+     }
+     const result=await orderPhoto(b.id);
+     return {photo:photoData.test(result.photo||'')?result.photo:null};
+   }
    if(p.endsWith('/test-push'))return {accepted:await push.testDevice('dulzor',b.device)};
    if(p.endsWith('/subscribe')){
      await push.subscribe({owner_id:'dulzor',device_id:b.device,subscription:b.subscription});
@@ -191,7 +202,7 @@ async function api(p,b,req){
    data.pendingPush[d.id]={created:Date.now(),next:0,attempts:0,date:d.fields.date};save();
    void deliverPending().catch(()=>console.error('Aviso pendiente de reintento'));
  }else if(!d.done && b.edit && Object.hasOwn(prompts,b.edit)){delete d.fields[b.edit];if(b.edit==='design')delete d.photo;}
- else if(!d.done && b.photo && /^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(b.photo)){d.photo=b.photo;d.fields.design ||= 'Foto de referencia adjunta';}
+ else if(!d.done && typeof b.photo==='string' && photoData.test(b.photo)){d.photo=b.photo;d.fields.design ||= 'Foto de referencia adjunta';}
  else if(!d.done && b.message && next()){
  const v=await interpret(d,String(b.message).slice(0,1500),next());
  for(const [k,s] of Object.entries(v.fields||{}))if(Object.hasOwn(prompts,k)&&typeof s==='string'&&s.trim())d.fields[k]=s.trim().slice(0,1500);

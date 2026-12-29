@@ -10,16 +10,21 @@ function photoPreview(id){
  const box=item('div','reference'),open=item('button','photo-open','Ver foto de referencia');
  const dialog=item('dialog','photo-dialog'),title=node('h2','Foto de referencia');
  const close=node('button','Cerrar'),status=node('p',''),image=node('img',''),download=item('a','photo-download','Descargar foto');
+ const replace=node('button','Adjuntar una copia'),picker=node('input','');
+ picker.type='file';picker.accept='image/jpeg,image/png,image/webp';picker.hidden=true;replace.hidden=true;
  dialog.setAttribute('aria-label','Foto de referencia');status.setAttribute('role','status');
  image.alt='Diseño de referencia';image.hidden=true;download.hidden=true;
  close.onclick=()=>dialog.close();
- dialog.append(title,close,status,image,download);box.append(open,dialog);
+ dialog.append(title,close,status,image,download,replace,picker);box.append(open,dialog);
+ async function show(photo){
+   const match=/^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/]+={0,2}$/.exec(photo||'');
+   if(!match)throw Error('Foto vacía');
+   image.src=photo;await image.decode();image.hidden=false;
+   download.href=photo;download.download=id+'-referencia.'+(match[1]==='jpeg'?'jpg':match[1]);
+   download.hidden=false;replace.hidden=true;status.textContent='';
+ }
  function load(){
-   if(!previews.has(id))previews.set(id,call('photo',{id}).then(({photo})=>{
-     const match=/^data:image\/(jpeg|png|webp);base64,/.exec(photo||'');
-     if(!match)throw Error('La foto no está disponible.');
-     return {photo,extension:match[1]==='jpeg'?'jpg':match[1]};
-   }).catch(e=>{previews.delete(id);throw e;}));
+   if(!previews.has(id))previews.set(id,call('photo',{id}).then(v=>v.photo).catch(e=>{previews.delete(id);throw e;}));
    return previews.get(id);
  }
  function preload(){load().catch(()=>{});}
@@ -28,10 +33,28 @@ function photoPreview(id){
  open.onclick=async()=>{
    dialog.showModal();status.textContent='Cargando foto…';
    try{
-     const {photo,extension}=await load();
-     image.src=photo;await image.decode();image.hidden=false;
-     download.href=photo;download.download=id+'-referencia.'+extension;download.hidden=false;status.textContent='';
-   }catch{status.textContent='No se pudo cargar la foto. Cierra la vista previa y vuelve a intentar.';}
+     const photo=await load();
+     if(!photo){status.textContent='La foto guardada no tiene datos. Adjunta una copia para recuperarla.';replace.hidden=false;return;}
+     await show(photo);
+   }catch{status.textContent='No se pudo abrir la foto. Puedes volver a intentar o adjuntar una copia.';replace.hidden=false;}
+ };
+ replace.onclick=()=>picker.click();
+ picker.onchange=()=>{
+   const file=picker.files[0];picker.value='';if(!file)return;
+   if(!file.size||file.size>1700000||!/^image\/(jpeg|png|webp)$/.test(file.type)){
+     status.textContent='Selecciona una foto JPG, PNG o WebP de hasta 1,7 MB.';return;
+   }
+   const reader=new FileReader();
+   reader.onload=async()=>{
+     replace.disabled=true;
+     try{
+       const check=new Image();check.src=reader.result;await check.decode();
+       const {photo}=await call('photo',{id,photo:reader.result});
+       previews.set(id,Promise.resolve(photo));await show(photo);
+     }catch{status.textContent='No se pudo guardar la copia. Revisa el archivo e intenta de nuevo.';}
+     finally{replace.disabled=false;}
+   };
+   reader.readAsDataURL(file);
  };
  return box;
 }
