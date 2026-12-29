@@ -29,14 +29,100 @@ function pedirDatos(fields) {
 const file = 'private/data.json';
 const data = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : {orders:[],subs:[],sent:{},drafts:{}};
 function save(){fs.writeFileSync(file+'.tmp',JSON.stringify(data));fs.renameSync(file+'.tmp',file);}
+data.pendingPush ||= {};
+data.deviceTokens ||= {};
+data.paid ||= {};
+const reminderInterval=3*60*60*1000;
+if(!data.reminder){data.reminder={slot:Date.now()+reminderInterval,retry:0};save();}
 const push = createPushService({keysPath:'private/vapid.json',subject:process.env.VAPID_SUBJECT || 'https://localhost/',store:{
  listSubscriptions:()=>data.subs, saveSubscription:r=>{data.subs=data.subs.filter(s=>s.endpoint!==r.endpoint).concat(r);save();},
  removeSubscription:e=>{data.subs=data.subs.filter(s=>s.endpoint!==e);save();},pushWasSent:k=>data.sent[k],markPushSent:k=>{data.sent[k]=true;save();}
 }});
+let delivering=false;
+async function deliverPending(){
+ if(delivering)return;
+ delivering=true;
+ try{
+   for(const [id,job] of Object.entries(data.pendingPush)){
+     if(Date.now()-job.created>86400000){delete data.pendingPush[id];save();continue;}
+     if(job.next>Date.now())continue;
+     try {
+       const result=await push.sendRequest({source:'backend',committed:true,request:{id,date:job.date}});
+       if(result.recipients && !result.failed && (result.sent || result.duplicates)){
+         delete data.pendingPush[id];save();continue;
+       }
+     }catch{console.error('Aviso pendiente de reintento');}
+     job.attempts++;
+     job.next=Date.now()+Math.min(300000,10000*2**Math.min(job.attempts,5));
+     save();
+   }
+ }finally{delivering=false;}
+}
+setInterval(()=>deliverPending().catch(()=>console.error('No se pudo guardar la cola de avisos')),10000).unref();
 async function sheet(action,values={}){
  const r=await fetch(SHEET_URL,{method:'POST',body:JSON.stringify({secret:SHEET_SECRET,action,...values}),signal:AbortSignal.timeout(40000)});
- const body=await r.json();if(!r.ok||body.error)throw Error('Sheets no disponible');return body;
+ const body=await r.json();if(!r.ok||body.error)throw Object.assign(Error('Sheets no disponible'),{sheetError:body.error});return body;
 }
+async function listOrders(){
+ if(!SHEET_URL)return [...data.orders].reverse();
+ const rows=(await sheet('list')).orders;
+ return rows.map(o=>data.paid[o.id] && o.estado==='Reservada'?{...o,estado:'Pagada'}:o);
+}
+async function changeState(id,estado){
+ if(SHEET_URL){
+   try{await sheet('state',{id,estado});}
+   catch(e){
+     if(estado!=='Pagada'||e.sheetError!=='Operación inválida')throw e;
+     // Older sheet deployments only support the reservation state.
+     await sheet('state',{id,estado:'Reservada'});
+     data.paid[id]=true;save();return {ok:true};
+   }
+   delete data.paid[id];
+ }else{
+   const order=data.orders.find(o=>o.id===id);if(!order)throw Error('Pedido desconocido');
+   order.estado=estado;
+ }
+ save();return {ok:true};
+}
+const stateWrites=new Map();
+function serializeState(id,operation){
+ const previous=stateWrites.get(id)||Promise.resolve();
+ const pending=previous.catch(()=>{}).then(operation);
+ stateWrites.set(id,pending);
+ return pending.finally(()=>{if(stateWrites.get(id)===pending)stateWrites.delete(id);});
+}
+async function syncPaid(){
+ if(!SHEET_URL||!Object.keys(data.paid).length)return;
+ const {orders}=await sheet('list');
+ for(const id of Object.keys(data.paid)){
+   await serializeState(id,async()=>{
+     if(!data.paid[id])return;
+     if(orders.find(o=>o.id===id)?.estado==='Reservada'){
+       try{await sheet('state',{id,estado:'Pagada'});}
+       catch(e){if(e.sheetError==='Operación inválida')return;throw e;}
+     }
+     delete data.paid[id];save();
+   });
+ }
+}
+setInterval(()=>syncPaid().catch(()=>console.error('Sincronización de pagos pendiente')),15*60000).unref();
+let checkingReminders=false;
+async function remind(){
+ const schedule=data.reminder,now=Date.now();
+ if(checkingReminders||now<Math.max(schedule.slot,schedule.retry))return;
+ checkingReminders=true;
+ try{
+   const orders=await listOrders();
+   const count=orders.filter(o=>['Pendiente','Cotizada'].includes(o.estado)).length;
+   if(count){
+     const result=await push.sendReminder(schedule.slot,count);
+     if(result.failed)throw Error('Entrega pendiente');
+   }
+   schedule.slot=now+reminderInterval;schedule.retry=0;save();
+ }catch{schedule.retry=now+5*60000;save();}
+ finally{checkingReminders=false;}
+}
+setInterval(()=>remind().catch(()=>console.error('Recordatorio pendiente')),30000).unref();
 async function interpret(d,message,key){
  if(!MODEL_WEBHOOK && !OPENAI_API_KEY)return {fields:{[key]:message}};
  const messages=[{role:'system',content:fs.readFileSync('prompt.txt','utf8')},{role:'user',content:JSON.stringify({datos:d.fields,pregunta:pedirDatos(d.fields),mensaje:message})}];
@@ -57,17 +143,25 @@ function withinLimit(id, maximum) {
 setInterval(()=>{for(const [id,entry] of limits)if(entry.until<Date.now())limits.delete(id);},60000).unref();
 async function api(p,b,req){
  const ip = req.headers['x-real-ip'] || req.socket.remoteAddress;
+ if(p==='/api/device/renew'){
+   if(!withinLimit('renew:'+ip,20)||typeof b.device!=='string'||!Object.hasOwn(data.deviceTokens,b.device)||data.deviceTokens[b.device]!==b.token)throw Object.assign(Error('Dispositivo desconocido'),{status:401});
+   return push.subscribe({owner_id:'dulzor',device_id:b.device,subscription:b.subscription});
+ }
  if(p.startsWith('/api/admin/')){
    if(req.headers.authorization!=='Bearer '+ADMIN_PASSWORD){
      if(!withinLimit('login:'+ip,8))throw Object.assign(Error('Espera un minuto antes de volver a intentar.'),{status:429});
      throw Object.assign(Error('Clave incorrecta'),{status:401});
    }
-   if(p.endsWith('/list'))return {orders:SHEET_URL?(await sheet('list')).orders:[...data.orders].reverse(),key:push.publicKey};
-   if(p.endsWith('/subscribe'))return push.subscribe({owner_id:'dulzor',device_id:b.device,subscription:b.subscription});
-   if(p.endsWith('/state') && ['Pendiente','Cotizada','Reservada','Cancelada'].includes(b.estado)){
-     if(SHEET_URL)return sheet('state',{id:b.id,estado:b.estado});
-     const order=data.orders.find(o=>o.id===b.id);if(!order)throw Error('Pedido desconocido');order.estado=b.estado;save();return {ok:true};
+   if(p.endsWith('/list'))return {orders:await listOrders(),key:push.publicKey};
+   if(p.endsWith('/test-push'))return {accepted:await push.testDevice('dulzor',b.device)};
+   if(p.endsWith('/subscribe')){
+     await push.subscribe({owner_id:'dulzor',device_id:b.device,subscription:b.subscription});
+     const deviceToken=data.deviceTokens[b.device] ||= crypto.randomBytes(32).toString('base64url');
+     save();
+     return {deviceToken};
    }
+   if(p.endsWith('/state') && ['Pendiente','Cotizada','Reservada','Pagada','Cancelada'].includes(b.estado))
+     return serializeState(b.id,()=>changeState(b.id,b.estado));
  }
  if(p!=='/api/chat'||!/^[0-9a-f-]{36}$/.test(b.session))throw Error('Solicitud inválida');
  if(!withinLimit('chat:'+ip,45))throw Object.assign(Error('Espera un minuto antes de continuar.'),{status:429});
@@ -79,8 +173,9 @@ async function api(p,b,req){
  if(!d.done && b.confirm && !next()){
    const order={...d.fields,id:d.id,creado:new Date().toISOString(),estado:'Pendiente',photo:d.photo};
    if(SHEET_URL)await sheet('create',{id:d.id,order});else if(!data.orders.some(o=>o.id===d.id))data.orders.push(order);
-   d.done=true;delete d.photo;save();
-   await push.sendRequest({source:'backend',committed:true,request:{id:d.id}}).catch(()=>console.error('Falló el aviso push'));
+   d.done=true;delete d.photo;
+   data.pendingPush[d.id]={created:Date.now(),next:0,attempts:0,date:d.fields.date};save();
+   void deliverPending().catch(()=>console.error('Aviso pendiente de reintento'));
  }else if(!d.done && b.edit && Object.hasOwn(prompts,b.edit)){delete d.fields[b.edit];if(b.edit==='design')delete d.photo;}
  else if(!d.done && b.photo && /^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(b.photo)){d.photo=b.photo;d.fields.design ||= 'Foto de referencia adjunta';}
  else if(!d.done && b.message && next()){

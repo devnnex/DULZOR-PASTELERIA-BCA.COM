@@ -22,3 +22,9 @@ Para una instalación mediante n8n se incluye `dulzor.workflow.json`. Selecciona
 ## Avisos del negocio
 
 Abre el panel público desde el teléfono e inicia sesión. Pulsa **Activar avisos** y permite las notificaciones. En iPhone añade el panel a la pantalla de inicio y ábrelo desde ese icono.
+
+El panel recupera la suscripción al abrirse en un dispositivo con permiso. **Probar aviso** envía una notificación al dispositivo actual. La cola de avisos y las claves VAPID están en el volumen privado del servidor. El panel se puede instalar y abrir sin conexión. Consultar y modificar pedidos requiere conexión.
+
+Cada tres horas el servidor revisa los estados en Sheets. Si hay pedidos recibidos o cotizados, envía un recordatorio agrupado. Al tocarlo se abre **Recibidos**. El equipo puede filtrar por recibidos, confirmados, pagados y cancelados. Marcar un pedido como pagado registra el estado indicado por el dueño.
+
+Para incluir **Pagada** en el desplegable de Google Sheets, actualiza Apps Script con el archivo privado local, ejecuta `prepararDulzor` y actualiza la implementación existente. Con el script anterior, el panel conserva la marca de pago en su volumen privado y la hoja muestra la reserva. El servidor revisa esas marcas cada quince minutos para sincronizarlas al actualizar el script.

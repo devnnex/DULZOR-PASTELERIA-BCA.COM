@@ -1,0 +1,26 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 112" role="img" aria-label="Una pastelera lleva una torta de fresas a la cocina">
+<style>
+.walk{animation:walk 2.5s ease-in-out both}.step{animation:bounce .38s ease-in-out 6 alternate}.sprinkles{animation:sprinkle 1.2s .3s ease-out 2 both}
+@keyframes walk{from{transform:translateX(0)}to{transform:translateX(130px)}}@keyframes bounce{to{transform:translateY(-2px)}}@keyframes sprinkle{from{opacity:0;transform:translateY(-12px)}30%{opacity:1}to{opacity:0;transform:translateY(25px)}}
+@media(prefers-reduced-motion:reduce){.walk{animation:none;transform:translateX(110px)}.step,.sprinkles{animation:none}}
+</style>
+<rect width="400" height="112" rx="14" fill="#f4ebdc"/>
+<path d="M17 93h366" stroke="#cdbb9e" stroke-width="2"/>
+<g stroke="#69402f" stroke-width="2.4" stroke-linejoin="round">
+<path fill="#d6b59e" d="M301 91V46a27 27 0 0154 0v45z"/>
+<path fill="#794a3b" d="M308 88V47a20 20 0 0140 0v41z"/>
+<path fill="#efbf76" d="M315 80q-4-9 4-16-1 7 5 6 6-5 8-15 13 20 5 25z"/>
+<path fill="#dbbc99" d="M296 82h65v9h-65z"/>
+<g class="walk"><g class="step">
+<path fill="#613f31" d="M52 76h7v13H46q0-4 6-5zm13 0h6l4 10h-10z"/>
+<path fill="#fcfaf1" d="M47 78l4-22 15-3 9 24z"/>
+<path fill="#b57f6c" d="M53 60l5 3 8-5 4 18H50z"/>
+<circle cx="60" cy="46" r="12" fill="#b87955"/><path d="M49 43q2-13 16-8" fill="none" stroke-width="5"/>
+<circle cx="65" cy="45" r="1" fill="#48261c"/><path d="M61 50q3 3 6-1" fill="none"/>
+<path fill="#fffdf4" d="M48 38v-6c-8-2-7-12 1-13 2-10 14-10 18-2 9-3 14 9 5 13l-1 8z"/>
+<path d="M69 61l8 6 8-3" fill="none" stroke="#b87955" stroke-width="5" stroke-linecap="round"/>
+</g><path d="M82 63h6l5 18h41" fill="none"/><circle cx="96" cy="87" r="4" fill="#a77360"/><circle cx="128" cy="87" r="4" fill="#a77360"/>
+<rect x="90" y="55" width="44" height="20" rx="3" fill="#d19a83"/><path d="M90 57q0-7 7-7h30q7 0 7 7v3q-4 5-8-1-4 8-9 1-4 4-8-1-4 7-9 0-6 6-10 1z" fill="#fff4de"/>
+<path d="M89 76h47" stroke-width="4" stroke-linecap="round"/><g fill="#b74948"><circle cx="102" cy="48" r="4"/><circle cx="120" cy="48" r="4"/></g></g></g>
+<g class="sprinkles" stroke-width="3" stroke-linecap="round"><path d="m139 20 3 4m83 8-4 3m61 0 3 3" stroke="#ba796d"/><path d="m162 12 1 4m88 2-3 5" stroke="#a8843c"/><path d="m189 27 3-3m-35 15 4 1" stroke="#71917b"/></g>
+</svg>

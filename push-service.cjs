@@ -199,8 +199,8 @@ function createPushService({ keysPath, subject, store, sendNotification } = {}) 
       const agent = new https.Agent({ keepAlive: false, maxSockets: 1 }),
         options = {
           vapidDetails: { subject, publicKey: keys.publicKey, privateKey: keys.privateKey },
-          TTL: 3600,
-          urgency: 'normal',
+          TTL: 86400,
+          urgency: 'high',
           topic: createHash('sha256').update(key).digest('base64url').slice(0, 32),
           contentEncoding: 'aes128gcm',
           timeout: 10000,
@@ -282,7 +282,7 @@ function createPushService({ keysPath, subject, store, sendNotification } = {}) 
     const id = identifier(detail.request.id, 'request_id');
     const payload = JSON.stringify({
       type: 'request.created', committed: true, source: 'backend', occurred_at:detail.occurred_at,
-      request: {id, version:1,...(detail.occurred_at?{destination:String(detail.request.destination||'').slice(0,160),date:detail.request.date,travelers:detail.request.travelers}:{})},
+      request: {id, version:1,date:String(detail.request.date||'').slice(0,90)},
     });
     return deliverToOwners('request:' + id, 1, payload);
   }
@@ -327,6 +327,15 @@ function createPushService({ keysPath, subject, store, sendNotification } = {}) 
     await Promise.all(Array.from({ length: Math.min(4, rows.length) }, worker));
     return summary;
   }
-  return Object.freeze({ publicKey: keys.publicKey, subscribe, unsubscribe, sendBooking, sendRequest, sendChangeRequest });
+  async function testDevice(owner, device) {
+    const row=(await list()).find(r=>r.owner_id===owner && r.device_id===device);
+    if(!row) return false;
+    const result=await deliver(row,JSON.stringify({type:'device.test'}),require('node:crypto').randomUUID());
+    return result.outcome==='sent';
+  }
+  function sendReminder(slot,count){
+    return deliverToOwners('reminder:'+slot,1,JSON.stringify({type:'orders.reminder',count}));
+  }
+  return Object.freeze({ publicKey: keys.publicKey, subscribe, unsubscribe, sendBooking, sendRequest, sendChangeRequest, testDevice, sendReminder });
 }
 module.exports = { createPushService, validateSubscription, validEndpoint };

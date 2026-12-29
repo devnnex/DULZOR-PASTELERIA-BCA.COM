@@ -33,7 +33,12 @@ async function turn(body={}){
  try{
  const v=await post('chat',{...body,session});
  el('actions').replaceChildren();
- if(v.ready || (!Object.keys(body).length && Object.keys(v.fields).length))bubble(summary(v.fields));
+ if(v.done && body.confirm){
+   const scene=document.createElement('img');
+   scene.className='kitchen-scene';scene.src='/cocina.svg';
+   scene.alt='Una pastelera lleva tu torta a la cocina.';scene.width=400;scene.height=112;
+   el('messages').append(scene);
+ }else if(v.ready || (!Object.keys(body).length && Object.keys(v.fields).length))bubble(summary(v.fields));
  el('status').textContent='';await writeReply(v.reply);el('composer').hidden=v.ready;
  if(v.ready){
  const btn=node('button',v.done?'Nueva solicitud':'Enviar solicitud');

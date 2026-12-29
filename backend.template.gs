@@ -1,11 +1,11 @@
-﻿const HOJA_ID = '1c47EdPM2qUpcgZz6jsszHBYO_kCfVdbWZJ-58ysHJGo';
+const HOJA_ID = '1c47EdPM2qUpcgZz6jsszHBYO_kCfVdbWZJ-58ysHJGo';
 const PESTANA = 'Pedidos Dulzor';
 const COLUMNAS = {
   id: 'Código de solicitud', creado: 'Fecha de registro', estado: 'Estado',
   design: 'Diseño', date: 'Fecha del evento', flavor: 'Sabor', people: 'Personas',
   name: 'Nombre del cliente', contact: 'Teléfono o correo', foto: 'Foto de referencia'
 };
-const ESTADOS = ['Pendiente', 'Cotizada', 'Reservada', 'Cancelada'];
+const ESTADOS = ['Pendiente', 'Cotizada', 'Reservada', 'Pagada', 'Cancelada'];
 const SECRETO = 'SHARED_SECRET';
 
 function prepararDulzor() {
