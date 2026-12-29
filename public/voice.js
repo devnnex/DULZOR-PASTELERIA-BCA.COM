@@ -57,7 +57,7 @@ voiceButton.onclick=async()=>{
      analyser=context.createAnalyser();samples=new Float32Array(analyser.fftSize);
      context.createMediaStreamSource(stream).connect(analyser);
    }catch{ /* Recording remains available if audio metering is unavailable. */ }
-   let send=false,lastSample=0,failed=false;
+   let review=false,lastSample=0,failed=false;
    const started=performance.now();
    function meter(now){
      const seconds=(now-started)/1000;
@@ -70,15 +70,15 @@ voiceButton.onclick=async()=>{
      }
      frame=requestAnimationFrame(meter);
    }
-   function stop(shouldSend){
+   function stop(shouldReview){
      if(recorder.state==='inactive')return;
-     send=shouldSend;recorder.stop();
+     review=shouldReview;recorder.stop();
    }
    recorder.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
    recorder.onerror=()=>{failed=true;el('status').textContent='No se pudo terminar la grabación.';stop(false);};
    recorder.onstop=()=>{
      cleanup();
-     if(!send||failed)return;
+     if(!review||failed)return;
      const duration=(performance.now()-started)/1000;
      const type=recorder.mimeType.split(';')[0];
      const data=new Blob(parts,{type});
@@ -86,7 +86,7 @@ voiceButton.onclick=async()=>{
      const reader=new FileReader();
      reader.onload=()=>{
        const voice={url:reader.result,duration,peaks:Array.from({length:32},(_,i)=>peaks[Math.floor(i*peaks.length/32)]||0)};
-       turn({audio:reader.result},voice);
+       showVoiceDraft(voice);
      };
      reader.onerror=()=>{el('status').textContent='No se pudo leer la grabación.';};
      reader.readAsDataURL(data);
@@ -95,7 +95,7 @@ voiceButton.onclick=async()=>{
    el('status').textContent='';el('voice-time').textContent='0:00';
    el('composer').hidden=true;recorderPanel.hidden=false;
    el('voice-cancel').onclick=()=>stop(false);
-   el('voice-send').onclick=()=>stop(true);
+   el('voice-stop').onclick=()=>stop(true);
    timer=setTimeout(()=>stop(true),60000);
    frame=requestAnimationFrame(meter);
  }catch{
@@ -108,3 +108,17 @@ voiceButton.onclick=async()=>{
    recorderPanel.hidden=true;el('composer').hidden=false;
  }
 };
+
+function showVoiceDraft(voice){
+ const draft=el('voice-draft');
+ const audio=draft.querySelector('audio');
+ audio.src=voice.url;
+ el('composer').hidden=true;
+ draft.hidden=false;
+ function dismiss(){
+   audio.pause();audio.removeAttribute('src');audio.load();
+   draft.hidden=true;el('composer').hidden=false;
+ }
+ el('voice-discard').onclick=dismiss;
+ el('voice-send').onclick=()=>{dismiss();turn({audio:voice.url},voice);};
+}
