@@ -5,6 +5,18 @@ const groups={Todos:Object.keys(stateNames),Recibidos:['Pendiente','Cotizada'],C
 const call=(p,b={})=>post('admin/'+p,b,token);
 const showError=e=>{el('notice').textContent=e.message;};
 function item(tag,cls,text=''){const n=node(tag,text);n.className=cls;return n;}
+function contactLink(value){
+ const text=String(value).trim();
+ if(text.includes('@')){
+   const link=item('a','contact',text);link.href='mailto:'+encodeURIComponent(text);return link;
+ }
+ const compact=text.replace(/[\s().-]/g,'');
+ let number=compact.replace(/^(?:\+|00)/,'');
+ if(compact===number && /^[36]\d{9}$/.test(number))number='57'+number;
+ if(!/^[1-9]\d{7,14}$/.test(number))return item('span','contact',text);
+ const link=item('a','contact','WhatsApp · '+text+' ↗');
+ link.href='https://wa.me/'+number;link.target='_blank';link.rel='noopener noreferrer';return link;
+}
 function card(o){
  const a=item('article','order'),head=item('div','order-head'),body=item('div','order-body'),foot=item('div','order-foot');
  const badge=item('span','badge',stateNames[o.estado]||o.estado);badge.dataset.state=o.estado;
@@ -15,7 +27,7 @@ function card(o){
    const field=node('div','');field.append(node('dt',label),node('dd',value||'Por definir'));dl.append(field);
  }
  body.append(dl);
- if(o.contact){const contact=item('a','contact',o.contact);contact.href=o.contact.includes('@')?'mailto:'+encodeURIComponent(o.contact):'tel:'+o.contact.replace(/[^+\d]/g,'');body.append(contact);}
+ if(o.contact)body.append(contactLink(o.contact));
  if(o.photo){const ref=item('div','reference'),img=document.createElement('img');img.src=o.photo;img.alt='Diseño de referencia';ref.append(img);body.append(ref);}
  if(o.foto?.startsWith('https://drive.google.com/')){const ref=item('a','reference','Ver foto de referencia ↗');ref.href=o.foto;ref.target='_blank';ref.rel='noopener';body.append(ref);}
  const date=new Date(o.creado);const label=Number.isNaN(+date)?o.creado:date.toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short',timeZone:'America/Bogota'});
