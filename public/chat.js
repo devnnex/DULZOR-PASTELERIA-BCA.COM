@@ -29,12 +29,17 @@ async function turn(body={}){
  if(sending)return;sending=true;el('status').textContent='Dulzor está escribiendo…';
  el('composer').querySelector('button').disabled=true;
  const outgoing=body.message || (body.photo?'Foto de referencia adjunta':'');
- if(outgoing)bubble(outgoing,true);
+ const sent=outgoing?bubble(outgoing,true):null;
+ function preview(parent,src){
+   const img=document.createElement('img');img.className='chat-photo';img.src=src;img.alt='Foto de referencia de la torta';parent.append(img);
+ }
+ if(body.photo)preview(sent,body.photo);
  if(body.message)el('message').value='';
  try{
  localStorage.dulzorChat=session;
  const v=await post('chat',{...body,session});
  if(!Object.keys(body).length)el('welcome')?.remove();
+ if(v.photo)preview(bubble('Foto de referencia adjunta',true),v.photo);
  el('actions').replaceChildren();
  if(v.done && body.confirm){
    const scene=document.createElement('img');
@@ -50,11 +55,11 @@ async function turn(body={}){
  if(!v.done){const select=node('select','');select.ariaLabel='Corregir un dato';select.add(new Option('Corregir un dato',''));for(const [k,l] of Object.entries(labels))select.add(new Option(l,k));select.onchange=()=>turn({edit:select.value});el('actions').append(select);}
  }
  }catch(e){
- if(outgoing)el('messages').lastElementChild?.remove();
+ sent?.remove();
  if(body.message && !el('message').value)el('message').value=body.message;
  el('status').textContent=e.message;
  }finally{sending=false;el('composer').querySelector('button').disabled=false;}
 }
 el('composer').onsubmit=e=>{e.preventDefault();const message=el('message').value.trim();if(message)turn({message});};
-el('photo').onchange=e=>{const f=e.target.files[0];if(!f)return;if(f.size>1700000){el('status').textContent='Selecciona una imagen de hasta 1,7 MB.';return;}const reader=new FileReader();reader.onload=()=>turn({photo:reader.result});reader.readAsDataURL(f);};
+el('photo').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(!/^image\/(jpeg|png|webp)$/.test(f.type)||f.size>1700000){el('status').textContent='Selecciona una imagen JPG, PNG o WebP de hasta 1,7 MB.';return;}const reader=new FileReader();reader.onload=()=>turn({photo:reader.result});reader.readAsDataURL(f);};
 if(savedSession)turn();

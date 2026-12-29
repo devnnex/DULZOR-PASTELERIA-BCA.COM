@@ -64,9 +64,21 @@ async function sheet(action,values={}){
  const body=await r.json();if(!r.ok||body.error)throw Object.assign(Error('Sheets no disponible'),{sheetError:body.error});return body;
 }
 async function listOrders(){
- if(!SHEET_URL)return [...data.orders].reverse();
- const rows=(await sheet('list')).orders;
- return rows.map(o=>data.paid[o.id] && o.estado==='Reservada'?{...o,estado:'Pagada'}:o);
+ const rows=SHEET_URL?(await sheet('list')).orders:[...data.orders].reverse();
+ return rows.map(({photo,foto,...o})=>({...o,
+   estado:data.paid[o.id]&&o.estado==='Reservada'?'Pagada':o.estado,
+   hasPhoto:!!(photo||foto||fs.existsSync(photoPath(o.id)))
+ }));
+}
+function photoPath(id){
+ if(typeof id!=='string'||!/^DZ-[\da-f-]{1,40}$/i.test(id))throw Error('Pedido desconocido');
+ return path.join('private','photo-'+id+'.txt');
+}
+async function orderPhoto(id){
+ const filename=photoPath(id);
+ if(fs.existsSync(filename))return {photo:fs.readFileSync(filename,'utf8')};
+ if(!SHEET_URL)return {photo:data.orders.find(o=>o.id===id)?.photo||null};
+ return sheet('photo',{id});
 }
 async function changeState(id,estado){
  if(SHEET_URL){
@@ -153,6 +165,7 @@ async function api(p,b,req){
      throw Object.assign(Error('Clave incorrecta'),{status:401});
    }
    if(p.endsWith('/list'))return {orders:await listOrders(),key:push.publicKey};
+   if(p.endsWith('/photo'))return orderPhoto(b.id);
    if(p.endsWith('/test-push'))return {accepted:await push.testDevice('dulzor',b.device)};
    if(p.endsWith('/subscribe')){
      await push.subscribe({owner_id:'dulzor',device_id:b.device,subscription:b.subscription});
@@ -173,6 +186,7 @@ async function api(p,b,req){
  if(!d.done && b.confirm && !next()){
    const order={...d.fields,id:d.id,creado:new Date().toISOString(),estado:'Pendiente',photo:d.photo};
    if(SHEET_URL)await sheet('create',{id:d.id,order});else if(!data.orders.some(o=>o.id===d.id))data.orders.push(order);
+   if(d.photo)fs.writeFileSync(photoPath(d.id),d.photo);
    d.done=true;delete d.photo;
    data.pendingPush[d.id]={created:Date.now(),next:0,attempts:0,date:d.fields.date};save();
    void deliverPending().catch(()=>console.error('Aviso pendiente de reintento'));
@@ -184,7 +198,7 @@ async function api(p,b,req){
  if(d.fields.contact && !(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.fields.contact)||/^\+?[\d ()-]{7,22}$/.test(d.fields.contact))){delete d.fields.contact;reply='Revisa el teléfono o correo.';}else reply=String(v.reply||'').slice(0,500);
  }
  if (!Object.keys(d.fields).length && !b.message && !b.photo) reply='¡Hola! Gracias por pensar en Dulzor para tu celebración. 🤎';
- save();return {fields:d.fields,done:!!d.done,ready:!next(),reply:[reply,d.done?'Recibimos tu solicitud '+d.id+'. El equipo te contactará entre semana con la cotización.':pedirDatos(d.fields)].filter(Boolean).join('\n\n')};
+ save();return {fields:d.fields,done:!!d.done,ready:!next(),...(!Object.keys(b).some(k=>k!=='session')?{photo:d.photo||(d.done&&fs.existsSync(photoPath(d.id))?fs.readFileSync(photoPath(d.id),'utf8'):null)}:{}),reply:[reply,d.done?'Recibimos tu solicitud '+d.id+'. El equipo te contactará entre semana con la cotización.':pedirDatos(d.fields)].filter(Boolean).join('\n\n')};
  }finally{busy.delete(b.session);}
 }
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'application/javascript','.webmanifest':'application/manifest+json','.png':'image/png','.ttf':'font/ttf','.svg':'image/svg+xml'};

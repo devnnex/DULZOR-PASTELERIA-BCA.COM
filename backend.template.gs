@@ -75,6 +75,14 @@ function doPost(e) {
     if (!/^DZ-[a-zA-Z0-9-]+$/.test(String(input.id || ''))) return {error:'Código inválido'};
     const celda = ultima > 1 && hoja.getRange(2, indices.id + 1, ultima - 1)
       .createTextFinder(input.id).matchEntireCell(true).findNext();
+    if (input.action === 'photo' && celda) {
+      const url = hoja.getRange(celda.getRow(), indices.foto + 1).getDisplayValue();
+      const match = /^https:\/\/drive\.google\.com\/file\/d\/([\w-]+)/.exec(url);
+      if (!match) return {photo:null};
+      const blob = DriveApp.getFileById(match[1]).getBlob();
+      if (!/^image\/(jpeg|png|webp)$/.test(blob.getContentType())) return {photo:null};
+      return {photo:'data:' + blob.getContentType() + ';base64,' + Utilities.base64Encode(blob.getBytes())};
+    }
     if (input.action === 'state' && celda && ESTADOS.includes(input.estado)) {
       hoja.getRange(celda.getRow(), indices.estado + 1).setValue(input.estado);
       return {ok:true};

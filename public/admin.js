@@ -5,6 +5,36 @@ const groups={Todos:Object.keys(stateNames),Recibidos:['Pendiente','Cotizada'],C
 const call=(p,b={})=>post('admin/'+p,b,token);
 const showError=e=>{el('notice').textContent=e.message;};
 function item(tag,cls,text=''){const n=node(tag,text);n.className=cls;return n;}
+const previews=new Map();
+function photoPreview(id){
+ const box=item('div','reference'),open=item('button','photo-open','Ver foto de referencia');
+ const dialog=item('dialog','photo-dialog'),title=node('h2','Foto de referencia');
+ const close=node('button','Cerrar'),status=node('p',''),image=node('img',''),download=item('a','photo-download','Descargar foto');
+ dialog.setAttribute('aria-label','Foto de referencia');status.setAttribute('role','status');
+ image.alt='Diseño de referencia';image.hidden=true;download.hidden=true;
+ close.onclick=()=>dialog.close();
+ dialog.append(title,close,status,image,download);box.append(open,dialog);
+ function load(){
+   if(!previews.has(id))previews.set(id,call('photo',{id}).then(({photo})=>{
+     const match=/^data:image\/(jpeg|png|webp);base64,/.exec(photo||'');
+     if(!match)throw Error('La foto no está disponible.');
+     return {photo,extension:match[1]==='jpeg'?'jpg':match[1]};
+   }).catch(e=>{previews.delete(id);throw e;}));
+   return previews.get(id);
+ }
+ function preload(){load().catch(()=>{});}
+ open.addEventListener('pointerenter',preload,{once:true});
+ open.addEventListener('focus',preload,{once:true});
+ open.onclick=async()=>{
+   dialog.showModal();status.textContent='Cargando foto…';
+   try{
+     const {photo,extension}=await load();
+     image.src=photo;await image.decode();image.hidden=false;
+     download.href=photo;download.download=id+'-referencia.'+extension;download.hidden=false;status.textContent='';
+   }catch{status.textContent='No se pudo cargar la foto. Cierra la vista previa y vuelve a intentar.';}
+ };
+ return box;
+}
 function contactLink(value){
  const text=String(value).trim();
  if(text.includes('@')){
@@ -28,8 +58,7 @@ function card(o){
  }
  body.append(dl);
  if(o.contact)body.append(contactLink(o.contact));
- if(o.photo){const ref=item('div','reference'),img=document.createElement('img');img.src=o.photo;img.alt='Diseño de referencia';ref.append(img);body.append(ref);}
- if(o.foto?.startsWith('https://drive.google.com/')){const ref=item('a','reference','Ver foto de referencia ↗');ref.href=o.foto;ref.target='_blank';ref.rel='noopener';body.append(ref);}
+ if(o.hasPhoto)body.append(photoPreview(o.id));
  const date=new Date(o.creado);const label=Number.isNaN(+date)?o.creado:date.toLocaleString('es-CO',{dateStyle:'short',timeStyle:'short',timeZone:'America/Bogota'});
  const select=node('select','');select.setAttribute('aria-label','Estado del pedido de '+o.name);
  for(const [value,label] of Object.entries(stateNames))select.add(new Option(label,value,false,value===o.estado));
