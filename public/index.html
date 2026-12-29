@@ -1,1 +1,131 @@
-<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#53271e"><title>Cotiza tu torta · Dulzor</title><link rel="stylesheet" href="/style.css"><main class="chat-shell"><section class="chat"><div class="cap"><img src="/icon-192.png" alt=""><div><strong>Atención Dulzor</strong><small>Asesoría de pastelería</small></div><a class="chat-admin" href="/admin.html">Administración ↗</a></div><div id="messages" role="log"><div id="welcome" class="bubble">¡Hola! Gracias por pensar en Dulzor para tu celebración. 🤎<br><br>Para cotizar tu torta, cuéntame estos detalles<ul><li>Diseño de la torta o foto de referencia</li><li>Fecha del evento</li><li>Sabor de la torta</li><li>Cantidad de personas, si ya la sabes</li></ul></div></div><div id="actions"></div><form id="composer"><label class="attach" title="Adjuntar referencia">＋<input id="photo" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Adjuntar foto"></label><input id="message" aria-label="Mensaje" placeholder="Escribe tu mensaje…" maxlength="1500"><button id="voice-start" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/></svg></button><button type="submit" aria-label="Enviar mensaje">↑</button></form><div id="voice-recording" hidden><span id="voice-time" aria-label="Tiempo de grabación">0:00</span><canvas id="voice-live" width="200" height="40" aria-hidden="true"></canvas><button id="voice-cancel" type="button">Cancelar</button><button id="voice-stop" type="button">Revisar</button></div><div id="voice-draft" hidden><audio controls preload="metadata" aria-label="Escuchar la nota antes de enviarla"></audio><button id="voice-discard" type="button">Descartar</button><button id="voice-send" type="button" aria-label="Enviar nota de voz">↑</button></div><small id="status" role="status"></small></section></main><script defer src="/common.js"></script><script defer src="/chat.js"></script><script defer src="/voice.js"></script></html>
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fbf5ee">
+  <title>Dulzor AI · Asistente de pastelería</title>
+  <link rel="icon" href="/icon-192.png">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/common.js"></script>
+  <script defer src="/chat.js"></script>
+  <script defer src="/voice.js"></script>
+</head>
+<body>
+  <main class="chat" aria-label="Dulzor AI">
+    <header class="chat-header">
+      <div class="chat-header-inner">
+        <div class="chat-brand">
+          <img src="/icon-192.png" width="44" height="44" alt="">
+          <div>
+            <strong>Dulzor <span>AI</span></strong>
+            <small>Asistente de pastelería</small>
+          </div>
+        </div>
+        <nav class="chat-modes" aria-label="Modo de conversación">
+          <button id="switch-chat" type="button" aria-pressed="true">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M20.5 11.5a8.5 8.5 0 0 1-8.5 8.5 9 9 0 0 1-3.7-.8L4 20l.8-4a8.5 8.5 0 1 1 15.7-4.5Z"/><path d="M8.5 11.5h7m-7 3h4"/></svg>
+            Chat
+          </button>
+          <button id="switch-voice" type="button" aria-pressed="false" hidden>
+            <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4"/></svg>
+            Voz
+          </button>
+        </nav>
+        <a class="chat-admin" href="/admin.html" aria-label="Abrir administración" title="Administración">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 4v3"/></svg>
+          <span>Administración</span>
+        </a>
+      </div>
+    </header>
+
+    <div id="chat-scroll" class="chat-scroll">
+      <section id="welcome" class="welcome" aria-labelledby="welcome-title">
+        <div class="welcome-mark" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 48 48">
+            <path d="M32 8v8m-4-4h8M11 36h26M14 35V23a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12M14 27q2.5 3 5 0 2.5 3 5 0 2.5 3 5 0 2.5 3 5 0M23 21v-5"/>
+            <path d="M23 9c2.4 2.5 2.4 4.5 0 5.5-2.4-1-2.4-3 0-5.5Z"/>
+          </svg>
+        </div>
+        <h1 id="welcome-title">¿Qué vamos a celebrar?</h1>
+        <p class="welcome-intro">Cuéntame cómo imaginas tu torta y te ayudo a preparar tu cotización.</p>
+
+        <div class="suggestions" aria-label="Ideas para empezar">
+          <button class="suggestion suggestion-quote" id="start-quote" type="button">
+            <span class="suggestion-icon">
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 21h18M5 21v-7a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v7M5 16q1.75 2 3.5 0 1.75 2 3.5 0 1.75 2 3.5 0 1.75 2 3.5 0m-7-4V8m0-5c2 2 2 3.5 0 4-2-.5-2-2 0-4Z"/></svg>
+            </span>
+            <span class="suggestion-title">Cotizar mi torta</span>
+            <span class="suggestion-detail">Diseño, sabor, fecha y porciones</span>
+          </button>
+          <button class="suggestion suggestion-photo" id="start-photo" type="button">
+            <span class="suggestion-icon">
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="9" r="1.5"/><path d="m3.5 17 4-4 3.3 3.3 4.7-5.3 5.5 6"/></svg>
+            </span>
+            <span class="suggestion-title">Adjuntar una foto</span>
+            <span class="suggestion-detail">Comparte un diseño de referencia</span>
+          </button>
+          <button class="suggestion suggestion-portions" type="button" data-message="¿Cómo elijo cuántas porciones de torta pedir para mis invitados?">
+            <span class="suggestion-icon">
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3.5 20v-2a4 4 0 0 1 4-4h3a4 4 0 0 1 4 4v2m1.5-15a3 3 0 0 1 0 6m1.5 3a4 4 0 0 1 3 4v2"/></svg>
+            </span>
+            <span class="suggestion-title">Elegir porciones</span>
+            <span class="suggestion-detail">Ten en cuenta a tus invitados</span>
+          </button>
+          <button class="suggestion suggestion-reserve" type="button" data-message="¿Qué datos debo enviar para cotizar mi torta y cuándo queda confirmada mi reserva?">
+            <span class="suggestion-icon">
+              <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="3"/><path d="M4 10h16M8 3v4m8-4v4m-7 8 2 2 4-4"/></svg>
+            </span>
+            <span class="suggestion-title">Cómo reservar</span>
+            <span class="suggestion-detail">Consulta los pasos del pedido</span>
+          </button>
+        </div>
+      </section>
+      <div id="messages" class="messages" role="log" aria-label="Conversación"></div>
+    </div>
+
+    <div class="chat-dock">
+      <div id="actions"></div>
+      <p id="status" role="status"></p>
+      <form id="composer" aria-label="Escribir un mensaje">
+        <label class="attach icon-button" title="Adjuntar foto">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 13.5 6-6a2.1 2.1 0 0 1 3 3l-7.5 7.5a3.7 3.7 0 0 1-5.3-5.3l8.4-8.4"/></svg>
+          <input id="photo" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Adjuntar foto">
+        </label>
+        <input id="message" type="text" aria-label="Mensaje" placeholder="Cuéntame tu idea…" maxlength="1500" autocomplete="off">
+        <button id="voice-start" class="icon-button" type="button" aria-label="Grabar nota de voz" title="Grabar nota de voz" hidden>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-3 0h6"/></svg>
+        </button>
+        <button class="icon-button primary" type="submit" aria-label="Enviar mensaje" title="Enviar mensaje">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
+        </button>
+      </form>
+      <div id="voice-recording" class="voice-panel" hidden>
+        <span class="record-indicator" aria-hidden="true"></span>
+        <span id="voice-time" aria-label="Tiempo de grabación">0:00</span>
+        <canvas id="voice-live" width="200" height="40" aria-hidden="true"></canvas>
+        <button id="voice-cancel" class="secondary" type="button">Cancelar</button>
+        <button id="voice-stop" class="primary" type="button">Revisar</button>
+      </div>
+      <div id="voice-draft" class="voice-panel" hidden>
+        <audio controls preload="metadata" aria-label="Escuchar la nota antes de enviarla"></audio>
+        <button id="voice-discard" class="secondary" type="button">Descartar</button>
+        <button id="voice-send" class="icon-button primary" type="button" aria-label="Enviar nota de voz" title="Enviar nota de voz">
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></svg>
+        </button>
+      </div>
+      <p class="chat-hours">Cotizaciones de lunes a viernes</p>
+    </div>
+  </main>
+
+  <template id="quote-guide">
+    <div>Cuéntame estos detalles para preparar tu cotización</div>
+    <ul>
+      <li>Diseño de la torta o foto de referencia</li>
+      <li>Fecha del evento</li>
+      <li>Sabor que tienes en mente</li>
+      <li>Número de personas, si ya lo sabes</li>
+    </ul>
+  </template>
+</body>
+</html>

@@ -1,69 +1,172 @@
-const savedSession=localStorage.dulzorChat;
-const session=savedSession || crypto.randomUUID();
-function bubble(text,mine=false){const n=node('div',text);n.className=mine?'bubble mine':'bubble';el('messages').append(n);n.scrollIntoView({block:'nearest'});return n;}
-async function writeReply(text){
- const n=bubble('');
- const log=el('messages');
- log.setAttribute('aria-busy','true');
- try {
-   if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
-     const words=text.match(/\S+\s*/gu)||[];
-     for(let i=0;i<words.length;i+=2){
-       const follow=log.scrollHeight-log.scrollTop-log.clientHeight<40;
-       n.append(words.slice(i,i+2).join(''));
-       if(follow)log.scrollTop=log.scrollHeight;
-       await new Promise(resolve=>setTimeout(resolve,28));
-     }
-   }
-   const lines=text.split('\n');
-   const first=lines.findIndex(line=>line.startsWith('• '));
-   if(first>=0 && lines.slice(first).every(line=>line.startsWith('• '))){
-     const list=document.createElement('ul');
-     for(const line of lines.slice(first))list.append(node('li',line.slice(2)));
-     n.replaceChildren(lines.slice(0,first).join('\n'),list);
-   }else n.textContent=text;
- }finally{log.setAttribute('aria-busy','false');}
+﻿const savedSession = localStorage.dulzorChat;
+const session = savedSession || crypto.randomUUID();
+const composer = el('composer');
+const log = el('messages');
+const scroller = el('chat-scroll');
+const welcome = el('welcome');
+let sending = false;
+
+function scrollToLatest() {
+  scroller.scrollTop = scroller.scrollHeight;
 }
-let sending=false;
-async function turn(body={},voice){
- if(sending)return false;sending=true;el('status').textContent=body.audio?'Escuchando tu nota…':'Dulzor está escribiendo…';
- el('composer').querySelector('[type=submit]').disabled=true;
- const outgoing=body.message || (body.photo?'Foto de referencia adjunta':'');
- const sent=voice?voiceBubble(voice,()=>turn(body,voice)):outgoing?bubble(outgoing,true):null;
- function preview(parent,src){
-   const img=document.createElement('img');img.className='chat-photo';img.src=src;img.alt='Foto de referencia de la torta';parent.append(img);
- }
- if(body.photo)preview(sent,body.photo);
- if(body.message)el('message').value='';
- try{
- localStorage.dulzorChat=session;
- const v=await post('chat',{...body,session});
- sent?.querySelector('.voice-retry')?.remove();
- if(!Object.keys(body).length)el('welcome')?.remove();
- if(v.photo)preview(bubble('Foto de referencia adjunta',true),v.photo);
- el('actions').replaceChildren();
- if(v.done && body.confirm){
-   const scene=document.createElement('img');
-   scene.className='kitchen-scene';scene.src='/cocina.svg';
-   scene.alt='Una pastelera lleva tu torta a la cocina.';scene.width=400;scene.height=112;
-   el('messages').append(scene);
- }else if(v.ready || (!Object.keys(body).length && Object.keys(v.fields).length))bubble(summary(v.fields));
- el('status').textContent='';await writeReply(v.reply);el('composer').hidden=v.ready;
- if(v.ready){
- const btn=node('button',v.done?'Nueva solicitud':'Enviar solicitud');
- btn.onclick=()=>{if(v.done){localStorage.removeItem('dulzorChat');location.reload();}else turn({confirm:true});};
- el('actions').append(btn);
- if(!v.done){const select=node('select','');select.ariaLabel='Corregir un dato';select.add(new Option('Corregir un dato',''));for(const [k,l] of Object.entries(labels))select.add(new Option(l,k));select.onchange=()=>turn({edit:select.value});el('actions').append(select);}
- }
- return true;
- }catch(e){
- if(voice)sent.querySelector('.voice-retry').hidden=false;
- else sent?.remove();
- if(body.message && !el('message').value)el('message').value=body.message;
- el('status').textContent=e.message;
- return false;
- }finally{sending=false;el('composer').querySelector('[type=submit]').disabled=false;}
+
+function bubble(text, mine = false) {
+  const message = node('div', text);
+  message.className = mine ? 'bubble mine' : 'bubble';
+  log.append(message);
+  scrollToLatest();
+  return message;
 }
-el('composer').onsubmit=e=>{e.preventDefault();const message=el('message').value.trim();if(message)turn({message});};
-el('photo').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;if(!/^image\/(jpeg|png|webp)$/.test(f.type)||!f.size||f.size>1700000){el('status').textContent='Selecciona una imagen JPG, PNG o WebP de hasta 1,7 MB.';return;}const reader=new FileReader();reader.onload=()=>turn({photo:reader.result});reader.readAsDataURL(f);};
-if(savedSession)turn();
+
+async function writeReply(text) {
+  const message = bubble('');
+  log.setAttribute('aria-busy', 'true');
+  try {
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const words = text.match(/\S+\s*/gu) || [];
+      for (let i = 0; i < words.length; i += 2) {
+        const follow = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
+        message.append(words.slice(i, i + 2).join(''));
+        if (follow) scrollToLatest();
+        await new Promise(resolve => setTimeout(resolve, 28));
+      }
+    }
+    const follow = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
+    const lines = text.split('\n');
+    const firstBullet = lines.findIndex(line => line.startsWith('• '));
+    if (firstBullet >= 0 && lines.slice(firstBullet).every(line => line.startsWith('• '))) {
+      const list = document.createElement('ul');
+      for (const line of lines.slice(firstBullet)) list.append(node('li', line.slice(2)));
+      message.replaceChildren(lines.slice(0, firstBullet).join('\n'), list);
+    } else {
+      message.textContent = text;
+    }
+    if (follow) scrollToLatest();
+  } finally {
+    log.setAttribute('aria-busy', 'false');
+  }
+}
+
+function attachPreview(parent, src, celebration = false) {
+  const img = document.createElement('img');
+  img.className = celebration ? 'kitchen-scene' : 'chat-photo';
+  img.alt = celebration ? 'Una pastelera lleva tu torta a la cocina.' : 'Foto de referencia de la torta';
+  img.src = src;
+  if (celebration) {
+    img.width = 400;
+    img.height = 112;
+  }
+  img.addEventListener('load', scrollToLatest, {once: true});
+  parent.append(img);
+}
+
+function showReviewActions(done) {
+  const button = node('button', done ? 'Nueva solicitud' : 'Enviar solicitud');
+  button.onclick = () => {
+    if (!done) {
+      turn({confirm: true});
+      return;
+    }
+    localStorage.removeItem('dulzorChat');
+    location.reload();
+  };
+  el('actions').append(button);
+  if (done) return;
+
+  const select = document.createElement('select');
+  select.setAttribute('aria-label', 'Corregir un dato');
+  select.add(new Option('Corregir un dato', ''));
+  for (const [key, label] of Object.entries(labels)) select.add(new Option(label, key));
+  select.onchange = () => { if (select.value) turn({edit: select.value}); };
+  el('actions').append(select);
+}
+
+function setSending(value) {
+  sending = value;
+  composer.querySelector('[type=submit]').disabled = value;
+  el('photo').disabled = value;
+  el('voice-start').disabled = value;
+  el('switch-voice').disabled = value || composer.hidden;
+}
+
+async function turn(body = {}, voice) {
+  if (sending) return false;
+  setSending(true);
+  const showWelcomeOnError = !welcome.hidden && !voice;
+  welcome.hidden = true;
+  el('status').textContent = voice ? 'Escuchando tu nota…' : 'Dulzor está escribiendo…';
+  const outgoing = body.message || (body.photo ? 'Foto de referencia adjunta' : '');
+  const sent = voice ? voiceBubble(voice, () => turn(body, voice)) : outgoing ? bubble(outgoing, true) : null;
+  if (body.photo) attachPreview(sent, body.photo);
+  if (body.message) el('message').value = '';
+
+  try {
+    localStorage.dulzorChat = session;
+    const response = await post('chat', {...body, session});
+    sent?.querySelector('.voice-retry')?.remove();
+    if (response.photo) attachPreview(bubble('Foto de referencia adjunta', true), response.photo);
+    el('actions').replaceChildren();
+
+    if (response.done && body.confirm) {
+      attachPreview(log, '/cocina.svg', true);
+    } else if (response.ready || (!Object.keys(body).length && Object.keys(response.fields).length)) {
+      bubble(summary(response.fields));
+    }
+
+    el('status').textContent = '';
+    await writeReply(response.reply);
+    composer.hidden = response.ready;
+    if (response.ready) showReviewActions(response.done);
+    scrollToLatest();
+    return true;
+  } catch (error) {
+    if (voice) sent.querySelector('.voice-retry').hidden = false;
+    else sent?.remove();
+    if (showWelcomeOnError) welcome.hidden = false;
+    if (body.message && !el('message').value) el('message').value = body.message;
+    el('status').textContent = error.message;
+    return false;
+  } finally {
+    setSending(false);
+  }
+}
+
+composer.onsubmit = event => {
+  event.preventDefault();
+  const message = el('message').value.trim();
+  if (message) turn({message});
+};
+
+el('photo').onchange = event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type) || !file.size || file.size > 1700000) {
+    el('status').textContent = 'Selecciona una imagen JPG, PNG o WebP de hasta 1,7 MB.';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => turn({photo: reader.result});
+  reader.onerror = () => { el('status').textContent = 'No se pudo leer la imagen.'; };
+  reader.readAsDataURL(file);
+};
+
+el('switch-chat').onclick = () => {
+  if (composer.hidden) el('actions').querySelector('button')?.focus();
+  else el('message').focus();
+};
+
+el('start-quote').onclick = () => {
+  welcome.hidden = true;
+  const guide = el('quote-guide').content.cloneNode(true);
+  bubble('').append(...guide.children);
+  scrollToLatest();
+  el('message').focus();
+};
+
+el('start-photo').onclick = () => el('photo').click();
+for (const suggestion of welcome.querySelectorAll('[data-message]')) {
+  suggestion.onclick = () => turn({message: suggestion.dataset.message});
+}
+
+if (savedSession) turn();

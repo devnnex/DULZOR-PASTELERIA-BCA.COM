@@ -1,5 +1,7 @@
 const voiceButton=el('voice-start');
+const voiceSwitch=el('switch-voice');
 const recorderPanel=el('voice-recording');
+const draftPanel=el('voice-draft');
 let recording=false;
 const clock=seconds=>Math.floor(seconds/60)+':'+String(Math.floor(seconds%60)).padStart(2,'0');
 
@@ -40,9 +42,24 @@ function voiceBubble(voice,retry){
 }
 
 voiceButton.hidden=!(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder);
+voiceSwitch.hidden=voiceButton.hidden;
+voiceSwitch.onclick=()=>voiceButton.click();
+
+function showVoicePanel(panel=null){
+ const active=!!panel;
+ composer.hidden=active;
+ recorderPanel.hidden=panel!==recorderPanel;
+ draftPanel.hidden=panel!==draftPanel;
+ welcome.inert=active;
+ el('switch-chat').setAttribute('aria-pressed',String(!active));
+ el('switch-chat').disabled=active;
+ voiceSwitch.setAttribute('aria-pressed',String(active));
+ voiceSwitch.disabled=active;
+}
+
 voiceButton.onclick=async()=>{
- if(recording||sending)return;
- recording=true;voiceButton.disabled=true;
+ if(recording||sending||composer.hidden)return;
+ recording=true;voiceButton.disabled=true;voiceSwitch.disabled=true;
  let stream,context,frame,timer;
  try{
    stream=await navigator.mediaDevices.getUserMedia({audio:true});
@@ -57,6 +74,7 @@ voiceButton.onclick=async()=>{
      analyser=context.createAnalyser();samples=new Float32Array(analyser.fftSize);
      context.createMediaStreamSource(stream).connect(analyser);
    }catch{ /* Recording remains available if audio metering is unavailable. */ }
+   if(sending||composer.hidden){release();return;}
    let review=false,lastSample=0,failed=false;
    const started=performance.now();
    function meter(now){
@@ -77,47 +95,46 @@ voiceButton.onclick=async()=>{
    recorder.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
    recorder.onerror=()=>{failed=true;el('status').textContent='No se pudo terminar la grabación.';stop(false);};
    recorder.onstop=()=>{
-     cleanup();
-     if(!review||failed)return;
+     release();
+     if(!review||failed){showVoicePanel();return;}
      const duration=(performance.now()-started)/1000;
      const type=recorder.mimeType.split(';')[0];
      const data=new Blob(parts,{type});
-     if(!data.size||duration<.4||data.size>1700000){el('status').textContent='Graba una nota de voz de hasta un minuto.';return;}
+     if(!data.size||duration<.4||data.size>1700000){showVoicePanel();el('status').textContent='Graba una nota de voz de hasta un minuto.';return;}
      const reader=new FileReader();
      reader.onload=()=>{
        const voice={url:reader.result,duration,peaks:Array.from({length:32},(_,i)=>peaks[Math.floor(i*peaks.length/32)]||0)};
        showVoiceDraft(voice);
      };
-     reader.onerror=()=>{el('status').textContent='No se pudo leer la grabación.';};
+     reader.onerror=()=>{showVoicePanel();el('status').textContent='No se pudo leer la grabación.';};
      reader.readAsDataURL(data);
    };
    recorder.start();
    el('status').textContent='';el('voice-time').textContent='0:00';
-   el('composer').hidden=true;recorderPanel.hidden=false;
+   showVoicePanel(recorderPanel);
    el('voice-cancel').onclick=()=>stop(false);
    el('voice-stop').onclick=()=>stop(true);
    timer=setTimeout(()=>stop(true),60000);
    frame=requestAnimationFrame(meter);
  }catch{
-   cleanup();el('status').textContent='Permite el micrófono en el navegador para grabar una nota de voz.';
+   release();
+   if(!sending&&!composer.hidden)el('status').textContent='Permite el micrófono en el navegador para grabar una nota de voz.';
  }
- function cleanup(){
+ function release(){
    clearTimeout(timer);cancelAnimationFrame(frame);
    stream?.getTracks().forEach(track=>track.stop());context?.close().catch(()=>{});
-   recording=false;voiceButton.disabled=false;
-   recorderPanel.hidden=true;el('composer').hidden=false;
+   recording=false;voiceButton.disabled=sending;
+   voiceSwitch.disabled=sending||composer.hidden;
  }
 };
 
 function showVoiceDraft(voice){
- const draft=el('voice-draft');
- const audio=draft.querySelector('audio');
+ const audio=draftPanel.querySelector('audio');
  audio.src=voice.url;
- el('composer').hidden=true;
- draft.hidden=false;
+ showVoicePanel(draftPanel);
  function dismiss(){
    audio.pause();audio.removeAttribute('src');audio.load();
-   draft.hidden=true;el('composer').hidden=false;
+   showVoicePanel();
  }
  el('voice-discard').onclick=dismiss;
  el('voice-send').onclick=()=>{dismiss();turn({audio:voice.url},voice);};
